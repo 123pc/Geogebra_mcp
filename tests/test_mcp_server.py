@@ -1,5 +1,6 @@
 """Unit tests for geogebra_mcp_server.py MCP tools with mocked daemon."""
 
+import asyncio
 import json
 import sys
 import os
@@ -223,6 +224,37 @@ class TestDesignJsonParsing:
         design = {"perspective": "G"}
         cmds = design.get("commands", [])
         assert cmds == []
+
+
+class TestCreateConstructionSavesObjects:
+    """The files must be written while the construction still has its objects."""
+
+    def test_objects_are_present_when_saving(self, tmp_path):
+        from geogebra_mcp.server import geogebra_create_construction
+
+        objects = []
+        saved = {}
+        daemon = MagicMock()
+
+        def batch(commands):
+            objects.extend(c.split("=")[0] for c in commands)
+            return [{"command": c, "result": True} for c in commands]
+
+        daemon.batch.side_effect = batch
+        # ggbApplet.reset() restores the initial state, which has no objects here.
+        daemon.reset_view.side_effect = objects.clear
+        daemon.get_objects.side_effect = lambda: list(objects)
+        daemon.save.side_effect = lambda path: saved.update(ggb=list(objects))
+        daemon.png.side_effect = lambda path: saved.update(png=list(objects))
+
+        design = {"commands": ["A=(0,0)", "B=(6,0)", "s=Segment(A,B)"]}
+        with patch("geogebra_mcp.server.get_daemon", return_value=daemon):
+            result = json.loads(asyncio.run(
+                geogebra_create_construction("test", design, str(tmp_path))
+            ))
+
+        assert saved == {"ggb": ["A", "B", "s"], "png": ["A", "B", "s"]}
+        assert result["objects_count"] == 3
 
 
 # ── Task 1.1: Backend env propagation ──
