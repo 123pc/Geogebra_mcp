@@ -396,7 +396,6 @@ class GeoGebraDaemon {
 
 async function main() {
   const daemon = new GeoGebraDaemon();
-  const rl = readline.createInterface({ input: process.stdin, terminal: false });
 
   // 启动时尝试连接
   const initStatus = await daemon.connect();
@@ -436,6 +435,8 @@ async function main() {
     },
   };
 
+  // Start reading only now: lines that arrive before the 'line' listener exists are lost.
+  const rl = readline.createInterface({ input: process.stdin, terminal: false });
   rl.on('line', async (line) => {
     let req;
     try { req = JSON.parse(line.trim()); } catch { return; }
