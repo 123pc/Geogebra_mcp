@@ -691,7 +691,7 @@ async def geogebra_draw_mechanism(name: str, design_json: str, output_dir: str =
     2. Execute commands in order
     3. Apply styles (colors, thickness, point sizes)
     4. Start animation on the angle slider
-    5. Auto-zoom and save .ggb + .png
+    5. Save .ggb + .png
 
     Args:
         name: Mechanism name (used for filename)
@@ -782,8 +782,6 @@ async def _create_construction_from_design(name: str, design: dict, output_dir: 
             d.set_label_visible(animate_label, True)
         d.animate(animate_label, True)
         d.animate_speed(animate_label, design.get('speed', 0.5))
-
-    d.reset_view()
 
     ggb_path = os.path.join(output_dir, f"{name}.ggb")
     png_path = os.path.join(output_dir, f"{name}.png")
