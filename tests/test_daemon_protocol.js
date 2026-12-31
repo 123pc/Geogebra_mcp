@@ -304,7 +304,66 @@ test("resolveBundlePath returns path for local mode", () => {
   assert(resolveBundlePath() === '/some/bundle/path');
 });
 
-// ── Results ──
+// ── Requests during startup ──
 
-console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);
-if (failed > 0) process.exit(1);
+// Runs the real daemon with a stand-in for puppeteer whose browser takes a while to start.
+function runDaemonWithEarlyRequest() {
+  const { spawn } = require("child_process");
+  const path = require("path");
+  const fakePuppeteer = `
+    const Module = require("module");
+    const load = Module._load;
+    const page = {
+      goto: async () => {},
+      waitForFunction: async () => {},
+      evaluate: async (fn, ...args) => (args.length ? true : undefined),
+    };
+    const launch = async () => {
+      await new Promise((r) => setTimeout(r, 500));
+      return { newPage: async () => page, close: async () => {} };
+    };
+    Module._load = function (name, ...rest) {
+      return name === "puppeteer" ? { launch } : load.call(this, name, ...rest);
+    };
+    require(process.env.TEST_DAEMON_PATH);
+  `;
+  const daemonPath = path.join(__dirname, "..", "geogebra_mcp", "geogebra_daemon.js");
+  const child = spawn(process.execPath, ["-e", fakePuppeteer], {
+    env: { ...process.env, GEOGEBRA_BACKEND: "web", TEST_DAEMON_PATH: daemonPath },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  child.stdin.write('{"id":"1","method":"exec","params":{"cmd":"A=(0,0)"}}\n');
+
+  return new Promise((resolve) => {
+    const messages = [];
+    const timer = setTimeout(finish, 5000);
+    function finish() {
+      clearTimeout(timer);
+      child.kill();
+      resolve(messages);
+    }
+    child.on("exit", finish);
+    require("readline").createInterface({ input: child.stdout }).on("line", (line) => {
+      const message = JSON.parse(line);
+      messages.push(message);
+      if (message.id === "1") finish();
+    });
+  });
+}
+
+(async () => {
+  console.log("\nRequests During Startup:");
+  const messages = await runDaemonWithEarlyRequest();
+
+  test("request sent before the daemon is ready gets a response", () => {
+    assert(messages[0] && messages[0].type === "ready", "expected the ready message first");
+    const response = messages.find((m) => m.id === "1");
+    assert(response, "no response to the early request");
+    assert(response.ok === true && response.result === true, JSON.stringify(response));
+  });
+
+  // ── Results ──
+
+  console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);
+  if (failed > 0) process.exit(1);
+})();
